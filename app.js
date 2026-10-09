@@ -1,7 +1,17 @@
+/* Iron Nest Ballistics Calculator — vanilla JS
  *
+ * Unofficial, independent implementation of the Iron Nest calculator.
+ * Original design & ballistics model: the author of https://iron-nest.shiru.dog/
+ * (originally built with Vite + preact-signals + lit-html). This version keeps
+ * the same behaviour and formulas and drops those runtimes.
+ *
+ * Maintained by busybin — https://github.com/busybin
+ *
+ * Core formulas:
  *   elevation(deg) = 12 * distance_km / charges
- *   r = (charges-1)/5
- *   smooth = 3r^2 - 2r^3
+ *   r = (charges-1)/5 ; smooth = 3r^2 - 2r^3
+ *   tta(s) = distance_km / (shellSpeed * (0.3 + 0.7*smooth)), shellSpeed = 0.7
+ *   minCharges = ceil(distance_km/5) ; >30km → INSUFFICIENT CHARGES
  */
 'use strict';
 
