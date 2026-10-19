@@ -66,6 +66,7 @@
     schedule();
     window.addEventListener('resize', schedule, { passive: true });
     window.addEventListener('orientationchange', schedule, { passive: true });
+    // mobile URL bar / soft keyboard resize visualViewport, not window
     if (window.visualViewport) {
       window.visualViewport.addEventListener('resize', schedule, { passive: true });
     }

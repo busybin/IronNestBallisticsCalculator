@@ -15,9 +15,9 @@
  */
 'use strict';
 
-const DIST = { totalDigits: 4, decimalPlaces: 2 };
-const BEAR = { totalDigits: 4, decimalPlaces: 1, maxValue: 3600 };
-const TIME = { totalDigits: 4 };
+const DIST = { totalDigits: 4, decimalPlaces: 2 }; // internal int = km*100
+const BEAR = { totalDigits: 4, decimalPlaces: 1, maxValue: 3600 }; // internal int = deg*10, capped at 360.0
+const TIME = { totalDigits: 4 }; // internal int = MMSS (3500 -> 35:00); 00:00 means unset
 const KM_PER_CHARGE = 5;
 const MAX_DIST = 30;
 const SHELL_DEFAULTS = ['EMPT','AP','APHE','ATMC','CLMN','CYAN','DRIL','EQKE','FLCH','HCHE','HE','INCN','LE','PLCM','PHGN','PRPG','SMK','STAR','TEAR','THRM','WP'];
@@ -27,11 +27,11 @@ const SHELL_META = { EMPT:'Empty', AP:'Armour-Piercing', APHE:'AP High-Explosive
 const state = {
   distance: 0, // int
   bearing: 0,  // int
-  chargesOverride: null,
+  chargesOverride: null, // 0-based user pick, null = auto minimum
   shells: SHELL_DEFAULTS.map(label => ({ label, shellSpeed: 0.7, timesUsed: 0 })),
   shellInput: 'EMPT',
   side: 'LEFT',
-  impact: 0,
+  impact: 0, // int MMSS (3500 = 35:00); 0 = unset
   impactArmedReset: false,
   queue: [],
   queueDimmed: new Set(),
@@ -39,9 +39,10 @@ const state = {
   distArmedReset: false,
   bearArmedReset: false,
   activeField: 'distance',
-  digCount: { distance: 0, bearing: 0, impact: 0 },
-  flashIds: new Set(),
+  digCount: { distance: 0, bearing: 0, impact: 0 }, // digits entered per field; auto-advances when full
+  flashIds: new Set(), // card ids to animate in; cleared after render
 };
+// "." mode: the next decimalPlaces digits fill the fraction in place instead of shifting
 let frac = { field: null, count: 0, val: 0 };
 function fracReset() { frac = { field: null, count: 0, val: 0 }; }
 
@@ -72,6 +73,7 @@ function fmtInt(v, totalDigits, decimalPlaces) {
   return s.slice(0, cut) + '.' + s.slice(cut);
 }
 function fmtMMSS(v) {
+  // same digit logic as ".": 4-digit int, MM then SS
   const s = String(v).padStart(4, '0');
   return s.slice(0, 2) + ':' + s.slice(2);
 }
@@ -80,6 +82,7 @@ function impactToSec(v) {
   return Number(s.slice(0, 2)) * 60 + Number(s.slice(2));
 }
 function fmtFire(sec) {
+  // fire time MM:SS, fractional seconds dropped (2073.85 -> 34:33)
   const t = Math.floor(sec);
   const mm = Math.floor(t / 60);
   const ss = t - mm * 60;
@@ -155,6 +158,7 @@ function clearError() {
 }
 
 function flap(el) {
+  // force a reflow so the flip animation restarts on every change
   el.classList.remove('flap');
   void el.offsetWidth;
   el.classList.add('flap');
@@ -183,6 +187,7 @@ function armResetAll() {
   impactDisp.classList.add('is-armed-for-reset');
   distInput.focus();
 }
+// shared by the physical keyboard and the on-screen pad
 function feedNumericKey(field, key) {
   const isDist = field === 'distance';
   const cfg = isDist ? DIST : BEAR;
@@ -202,6 +207,7 @@ function feedNumericKey(field, key) {
   if (key >= '0' && key <= '9') {
     const d = Number(key);
     if (frac.field === field && frac.count < cfg.decimalPlaces) {
+      // fraction digits fill in place, no shift
       frac.val = frac.val * 10 + d;
       frac.count++;
       const base = Math.floor(get() / 10 ** cfg.decimalPlaces) * 10 ** cfg.decimalPlaces;
@@ -218,6 +224,7 @@ function feedNumericKey(field, key) {
     set(v);
     state.digCount[field]++;
     if (!clamped && state.digCount[field] >= cfg.totalDigits) {
+      // auto-advance when full; not when clamped, to avoid a phantom jump
       focusField(field === 'distance' ? 'bearing' : 'impact');
     }
   } else if (key === '.') {
@@ -244,6 +251,7 @@ function feedNumericKey(field, key) {
   }
 }
 function feedTimeKey(key) {
+  // MM:SS with auto colon; "." is ignored
   const maxRaw = 10 ** TIME.totalDigits - 1;
   if (key >= '0' && key <= '9') {
     if (state.impactArmedReset) {
@@ -258,6 +266,7 @@ function feedTimeKey(key) {
     state.impact = v;
     renderNum();
     state.digCount.impact++;
+    // impact is the last field: stay here for QUEUE instead of wrapping
   } else if (key === 'Backspace') {
     state.impactArmedReset = false;
     impactDisp.classList.remove('is-armed-for-reset');
@@ -294,7 +303,7 @@ function bindNumeric(input, disp, key) {
       fracReset();
       input.blur();
     } else if (e.key !== 'Tab' && !e.ctrlKey && !e.metaKey) {
-      e.preventDefault();
+      e.preventDefault(); // swallow non-numeric keys
     }
   });
   input.addEventListener('input', () => { input.value = ''; });
@@ -312,7 +321,7 @@ function bindTime(input, disp) {
       e.preventDefault();
       feedTimeKey(e.key);
     } else if (e.key === '.') {
-      e.preventDefault();
+      e.preventDefault(); // "." is meaningless in MM:SS
     } else if (e.key === 'Backspace') {
       e.preventDefault();
       feedTimeKey(e.ctrlKey || e.metaKey ? 'clear' : 'Backspace');
@@ -322,7 +331,7 @@ function bindTime(input, disp) {
       e.preventDefault();
       input.blur();
     } else if (e.key !== 'Tab' && !e.ctrlKey && !e.metaKey) {
-      e.preventDefault();
+      e.preventDefault(); // swallow non-numeric keys
     }
   });
   input.addEventListener('input', () => { input.value = ''; });
@@ -345,6 +354,7 @@ chargeBtns.forEach((b, i) => b.addEventListener('click', () => {
   renderCharges();
 }));
 
+// Custom dropdown: a native select's scrollbar can't be themed.
 function sortedShells() {
   return [...state.shells].sort((a, b) => b.timesUsed - a.timesUsed);
 }
@@ -367,7 +377,7 @@ function refreshShellList() {
     b.type = 'button';
     b.dataset.val = s.label;
     b.textContent = shellBtnLabel(s.label);
-    if (SHELL_META[s.label]) b.title = SHELL_META[s.label];
+    if (SHELL_META[s.label]) b.title = SHELL_META[s.label]; // dropdown shows the code; the full name goes in the tooltip
     if (s.label === keep) {
       b.setAttribute('aria-selected', 'true');
       li.classList.add('is-cur');
@@ -422,9 +432,10 @@ function bumpShellUsage() {
   copy[i] = { ...copy[i], timesUsed: copy[i].timesUsed + 1 };
   state.shells = copy;
   persistShells();
-  refreshShellList();
+  refreshShellList(); // re-sorts most-used first, keeps the current pick
 }
 function loadShells() {
+  // Merge only timesUsed into the default list; swapping in a stale stored table would drop shells.
   const base = SHELL_DEFAULTS.map(label => ({ label, shellSpeed: 0.7, timesUsed: 0 }));
   try {
     const raw = localStorage.getItem('shells');
@@ -515,9 +526,10 @@ function renderQueue() {
       '<button data-act="dim" data-id="' + t.id + '"><svg viewBox="0 0 7 5" shape-rendering="crispEdges"><rect x="0" y="2" width="1" height="1"/><rect x="1" y="3" width="1" height="1"/><rect x="2" y="4" width="1" height="1"/><rect x="3" y="3" width="1" height="1"/><rect x="4" y="2" width="1" height="1"/><rect x="5" y="1" width="1" height="1"/><rect x="6" y="0" width="1" height="1"/></svg></button>' +
       '</div></article></div>';
   }).join('') + '</section>';
-  state.flashIds.clear();
-  if (window.__ironFit) window.__ironFit();
+  state.flashIds.clear(); // play the entry animation once, not on every re-render
+  if (window.__ironFit) window.__ironFit(); // queue height changed, re-fit the viewport
 }
+// One delegated listener survives full re-renders without duplicate bindings.
 function bindQueue() {
   queueEl.addEventListener('click', e => {
     const btn = e.target.closest('button');
@@ -532,6 +544,7 @@ function bindQueue() {
     const i = state.queue.findIndex(t => t.id === id);
     if (i === -1) return;
     if (act === 'del') {
+      // animate in the cards following the deleted one
       state.flashIds = new Set(state.queue.slice(i + 1).map(t => t.id));
       state.queue = state.queue.filter(t => t.id !== id);
     } else if (act === 'dim') {
@@ -557,6 +570,7 @@ function calculate() {
   const e = calcElevation(distKm, ch);
   const t = calcTTA(distKm, ch, currentShell()?.shellSpeed);
   if (e === undefined || t === undefined) { showError('INSUFFICIENT CHARGES'); return [-1, -1]; }
+  // optional impact time -> fire time = impact - ETA
   let fire = null;
   if (state.impact !== 0) {
     const ss = state.impact % 100;
@@ -564,7 +578,7 @@ function calculate() {
     fire = impactToSec(state.impact) - t;
     if (fire < 0) { showError('TOO LATE'); return [-1, -1]; }
   }
-  bumpShellUsage();
+  bumpShellUsage(); // only a successful calculation counts towards "most used"
   clearError();
   elevTween.tweenTo(e);
   ttaFireMode = fire !== null;
@@ -621,6 +635,7 @@ function feedPad(k) {
   } else {
     feedNumericKey(f, k);
   }
+  // keep the pad on this field unless auto-advance already moved it
   if (state.activeField !== f) return;
   const el = document.getElementById(f);
   if (el && document.activeElement !== el) el.focus({ preventScroll: true });
@@ -640,6 +655,7 @@ bindNumpad();
 bindQueue();
 syncPadKey();
 $('#btn-clear-impact').addEventListener('click', () => {
+  // reset every input (shell/side too) but keep the queue
   state.distance = 0;
   state.bearing = 0;
   state.impact = 0;
