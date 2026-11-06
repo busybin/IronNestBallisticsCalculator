@@ -1,8 +1,5 @@
 # Iron Nest Ballistics Calculator
 
-<p align="center">
-</p>
-
 ![Iron Nest Ballistics Calculator](./screenshot.png)
 
 A static, single-page ballistics calculator for **Iron Nest**. Enter distance,
